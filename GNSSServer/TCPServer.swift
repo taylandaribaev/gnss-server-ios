@@ -9,15 +9,12 @@ final class TCPServer {
     private let queue = DispatchQueue(label: "gnss.server.tcp")
     private var listener: NWListener?
     private var clients: [UUID: ClientSession] = [:]
-    private var latestResponse = (
-        data: ProtocolCodec.frame(
-            ServerResponsePayload(
-                status: .uninitialized,
-                satellites: LocationService.unavailableSatelliteCount,
-                location: nil
-            )
-        ),
-        hasLocation: false
+    /// Kept unframed: each session frames it as it sends it, so `location_age` counts up to that send, not to
+    /// when the fix arrived (a resend or a client connecting later would otherwise be told an old fix is fresh).
+    private var latestResponse = ServerResponsePayload(
+        status: .uninitialized,
+        satellites: LocationService.unavailableSatelliteCount,
+        location: nil
     )
 
     func start() throws {
@@ -48,14 +45,13 @@ final class TCPServer {
     }
 
     func updateLatest(_ response: ServerResponsePayload, broadcast: Bool) {
-        let framed = ProtocolCodec.frame(response)
         queue.async { [weak self] in
             guard let self else { return }
-            self.latestResponse = (framed, response.location != nil)
+            self.latestResponse = response
             if broadcast {
                 AppLogger.shared.debug(.server, "Broadcasting response to \(self.clients.count) clients")
                 for client in self.clients.values {
-                    client.send(framed)
+                    client.send(response)
                 }
             }
         }
@@ -77,7 +73,7 @@ final class TCPServer {
     private func accept(_ connection: NWConnection) {
         let session = ClientSession(connection: connection)
         session.latestResponse = { [weak self] in
-            self?.latestResponse ?? (Data(), false)
+            self?.latestResponse
         }
         session.onDisconnect = { [weak self] id in
             self?.queue.async {

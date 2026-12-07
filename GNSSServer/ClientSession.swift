@@ -13,7 +13,7 @@ final class ClientSession {
     var onHeartbeatTimeout: ((UUID) -> Void)?
     var onSendSuccess: ((UUID) -> Void)?
     var onSendError: ((UUID, Error) -> Void)?
-    var latestResponse: (() -> (data: Data, hasLocation: Bool))?
+    var latestResponse: (() -> ServerResponsePayload?)?
 
     private let connection: NWConnection
     private let queue: DispatchQueue
@@ -48,9 +48,9 @@ final class ClientSession {
         connection.start(queue: queue)
     }
 
-    func send(_ data: Data) {
+    func send(_ response: ServerResponsePayload) {
         queue.async { [weak self] in
-            self?.sendOnQueue(data)
+            self?.sendOnQueue(response)
         }
     }
 
@@ -69,7 +69,7 @@ final class ClientSession {
                 self.onHeartbeat?(self.id)
                 let latest = self.latestResponse?()
                 if self.lastResponse.timeIntervalSinceNow < -Self.responseInterval
-                    || latest?.hasLocation == false {
+                    || latest?.location == nil {
                     self.sendLatestResponse()
                 }
             }
@@ -84,11 +84,13 @@ final class ClientSession {
 
     private func sendLatestResponse() {
         guard let response = latestResponse?() else { return }
-        sendOnQueue(response.data)
+        sendOnQueue(response)
     }
 
-    private func sendOnQueue(_ data: Data) {
+    /// Frames `response` here, right before sending it, so its `location_age` runs up to this send.
+    private func sendOnQueue(_ response: ServerResponsePayload) {
         guard !disconnected else { return }
+        let data = ProtocolCodec.frame(response)
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
             guard let self else { return }
             if error != nil {

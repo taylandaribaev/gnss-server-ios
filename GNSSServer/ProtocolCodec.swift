@@ -13,7 +13,8 @@ import Foundation
 /// same reason.
 enum ProtocolCodec {
     /// `builtAtNs`: when the frame is built, on `MonotonicClock`. `location_age`
-    /// is measured up to this moment.
+    /// is measured up to this moment, so build a frame right before sending it
+    /// and never send a stored one again.
     static func frame(_ response: ServerResponsePayload, builtAtNs: Int64 = MonotonicClock.nowNs()) -> Data {
         let payload = encode(response, builtAtNs: builtAtNs)
         var framed = Data()
